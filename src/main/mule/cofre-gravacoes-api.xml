@@ -1,0 +1,278 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:java="http://www.mulesoft.org/schema/mule/java" xmlns:mongo="http://www.mulesoft.org/schema/mule/mongo" xmlns:vm="http://www.mulesoft.org/schema/mule/vm" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:apikit="http://www.mulesoft.org/schema/mule/mule-apikit" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core" xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd http://www.mulesoft.org/schema/mule/mule-apikit http://www.mulesoft.org/schema/mule/mule-apikit/current/mule-apikit.xsd http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd 
+http://www.mulesoft.org/schema/mule/vm http://www.mulesoft.org/schema/mule/vm/current/mule-vm.xsd
+http://www.mulesoft.org/schema/mule/mongo http://www.mulesoft.org/schema/mule/mongo/current/mule-mongo.xsd
+http://www.mulesoft.org/schema/mule/java http://www.mulesoft.org/schema/mule/java/current/mule-java.xsd">
+    <http:listener-config name="cofre-gravacoes-api-httpListenerConfig">
+        <http:listener-connection host="0.0.0.0" port="8081" />
+    </http:listener-config>
+    <apikit:config name="cofre-gravacoes-api-config" api="cofre-gravacoes-api.raml" outboundHeadersMapName="outboundHeaders" httpStatusVarName="httpStatus" />
+    <vm:config name="VM_Config" doc:name="VM Config" doc:id="52497930-4fa5-4775-bebc-4ba2c227f8a8" >
+		<vm:queues >
+			<vm:queue queueName="gravacoes-confirmadas-queue" />
+			<vm:queue queueName="gravacoes-dlq" />
+		</vm:queues>
+	</vm:config>
+	<flow name="cofre-gravacoes-api-main">
+        <http:listener config-ref="cofre-gravacoes-api-httpListenerConfig" path="/api/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:router config-ref="cofre-gravacoes-api-config" />
+        <error-handler>
+            <on-error-propagate type="APIKIT:BAD_REQUEST">
+                <ee:transform doc:name="Transform Message">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "Bad request"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">400</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:NOT_FOUND">
+                <ee:transform doc:name="Transform Message">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "Resource not found"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">404</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:METHOD_NOT_ALLOWED">
+                <ee:transform doc:name="Transform Message">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "Method not allowed"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">405</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:NOT_ACCEPTABLE">
+                <ee:transform doc:name="Transform Message">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "Not acceptable"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">406</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:UNSUPPORTED_MEDIA_TYPE">
+                <ee:transform doc:name="Transform Message">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "Unsupported media type"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">415</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+            <on-error-propagate type="APIKIT:NOT_IMPLEMENTED">
+                <ee:transform doc:name="Transform Message">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "Not Implemented"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">501</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+    <flow name="cofre-gravacoes-api-console">
+        <http:listener config-ref="cofre-gravacoes-api-httpListenerConfig" path="/console/*">
+            <http:response statusCode="#[vars.httpStatus default 200]">
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:response>
+            <http:error-response statusCode="#[vars.httpStatus default 500]">
+                <http:body>#[payload]</http:body>
+                <http:headers>#[vars.outboundHeaders default {}]</http:headers>
+            </http:error-response>
+        </http:listener>
+        <apikit:console config-ref="cofre-gravacoes-api-config" />
+        <error-handler>
+            <on-error-propagate type="APIKIT:NOT_FOUND">
+                <ee:transform doc:name="Transform Message">
+                    <ee:message>
+                        <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{message: "Resource not found"}]]></ee:set-payload>
+                    </ee:message>
+                    <ee:variables>
+                        <ee:set-variable variableName="httpStatus">404</ee:set-variable>
+                    </ee:variables>
+                </ee:transform>
+            </on-error-propagate>
+        </error-handler>
+    </flow>
+<flow name="get:\gravacoes:cofre-gravacoes-api-config">
+        <!-- 1. Extrai os parâmetros de paginação e status da requisição -->
+        <ee:transform doc:name="Set Pagination Params">
+            <ee:message />
+            <ee:variables>
+                <ee:set-variable variableName="paginationParams"><![CDATA[%dw 2.0
+output application/java
+var page = (attributes.queryParams.page default 1) as Number
+var size = (attributes.queryParams.size default 10) as Number
+---
+{
+  page: page,
+  size: size,
+  status: attributes.queryParams.status
+}]]></ee:set-variable>
+            </ee:variables>
+        </ee:transform>
+
+        <!-- 2. Busca no MongoDB (sem o atributo inválido skip) -->
+        <mongo:find-documents collectionName="gravacoes" 
+                             doc:name="Find documents" 
+                             config-ref="MongoDB_Config" 
+                             fields="#[{}]">
+            <repeatable-in-memory-iterable />
+            <mongo:query><![CDATA[#[%dw 2.0
+output application/json
+---
+if (vars.paginationParams.status != null)
+  { "status": vars.paginationParams.status }
+else
+  {}]]]></mongo:query>
+        </mongo:find-documents>
+
+        <!-- 3. Aplica paginação e formata o retorno JSON -->
+        <ee:transform doc:name="Response Paginada">
+            <ee:message>
+                <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+var allDocs = payload default []
+var startIndex = (vars.paginationParams.page - 1) * vars.paginationParams.size
+var endIndex = (startIndex + vars.paginationParams.size) - 1
+var pagedDocs = if (sizeOf(allDocs) > 0 and startIndex < sizeOf(allDocs))
+                    allDocs[startIndex to min([endIndex, sizeOf(allDocs) - 1])]
+                else
+                    []
+---
+{
+  "page": vars.paginationParams.page,
+  "size": vars.paginationParams.size,
+  "total": sizeOf(allDocs),
+  "data": pagedDocs
+}]]></ee:set-payload>
+            </ee:message>
+        </ee:transform>
+    </flow>
+    <flow name="post:\gravacoes:application\json:cofre-gravacoes-api-config">
+    <set-variable value="#[uuid()]" doc:name="Set Variable" doc:id="36fd6b98-35ee-43a6-a933-111396b91c0a" variableName="gravacaoId"/>
+    <mongo:insert-document collectionName="gravacoes" doc:name="Insert document" doc:id="ad41c868-b2c9-490e-861d-746117caac4a" config-ref="MongoDB_Config">
+        <mongo:document><![CDATA[#[%dw 2.0
+output application/json
+---
+{
+  "_id": vars.gravacaoId,
+  "atendimentoId": payload.atendimentoId,
+  "origem": payload.origem,
+  "tipo": payload.tipo,
+  "canal": payload.canal,
+  "status": "PENDING",
+  "createdAt": now()
+}]]]></mongo:document>
+    </mongo:insert-document>
+    <java:invoke-static method="generateToken(java.lang.String,java.lang.String)" doc:name="Invoke static" doc:id="25febed8-1b31-4b7d-9bd7-331da894d5f8" class="com.mycompany.security.HmacTokenService" target="uploadToken">
+        <java:args><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+  arg0: vars.gravacaoId,
+  arg1: "MINHA_CHAVE_SECRETA_SUPER_SEGURA_123"
+}]]]></java:args>
+    </java:invoke-static>
+    <ee:transform doc:name="Transform Message" doc:id="a94b04e9-a211-45cd-85d5-210add7a6d09">
+        <ee:message>
+            <ee:set-payload><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "id": vars.gravacaoId,
+  "uploadToken": vars.uploadToken,
+  "expiresInSeconds": 300,
+  "status": "PENDING"
+}]]></ee:set-payload>
+        </ee:message>
+    </ee:transform>
+    <set-variable value="201" doc:name="Set HTTP 201" doc:id="87ed4bfd-ba7d-43fe-9037-7b9bc82baa7f" variableName="httpStatus"/>
+</flow>
+    <flow name="post:\gravacoes\(id)\confirmar:application\json:cofre-gravacoes-api-config">
+		<java:invoke-static method="validateToken(java.lang.String,java.lang.String,java.lang.String)" doc:name="Invoke static" doc:id="d32919be-ce92-4f70-afa7-2648595d6028" class="com.mycompany.security.HmacTokenService" target="isTokenValid">
+			<java:args ><![CDATA[#[%dw 2.0
+output application/java
+---
+{
+  arg0: payload.token,
+  arg1: attributes.uriParams.id,
+  arg2: "MINHA_CHAVE_SECRETA_SUPER_SEGURA_123"
+}]]]></java:args>
+		</java:invoke-static>
+		<choice doc:name="Choice" doc:id="03fb017b-f745-4420-9fdb-b7c0975301a4" >
+			<when expression="vars.isTokenValid == true">
+				<vm:publish queueName="gravacoes-confirmadas-queue" doc:name="Publish" doc:id="53c54a82-5db6-4c38-8b1d-4f358d901332" config-ref="VM_Config">
+    <vm:content><![CDATA[#[%dw 2.0
+output application/json
+---
+{
+  "id": attributes.uriParams.id
+}]]]></vm:content>
+</vm:publish>
+				<set-variable value="202" doc:name="Set Variable" doc:id="73bdd05f-8800-486b-8ebb-d4a1686a0599" variableName="httpStatus"/>
+				<ee:transform doc:name="Transform Message" doc:id="6a1113d3-0152-4805-9855-d28bb82ce14f">
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "message": "Confirmacao em processamento."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</when>
+			<otherwise >
+				<set-variable value="403" doc:name="Set Variable" doc:id="3783acce-e41e-470f-8121-63ea460cd567" variableName="httpStatus"/>
+				<ee:transform doc:name="Transform Message" doc:id="249003bc-9269-476e-bcfb-ddd2cf6fbde2" >
+					<ee:message >
+						<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  "message": "Token invalido ou expirado."
+}]]></ee:set-payload>
+					</ee:message>
+				</ee:transform>
+			</otherwise>
+		</choice>
+    </flow>
+</mule>

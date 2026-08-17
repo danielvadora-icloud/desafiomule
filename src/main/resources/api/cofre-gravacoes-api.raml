@@ -1,0 +1,98 @@
+#%RAML 1.0
+title: Cofre de Gravacoes API
+version: v1
+mediaType: application/json
+
+types:
+  StatusEnum:
+    type: string
+    enum: [PENDING, CONCLUIDO]
+
+  NovaGravacaoRequest:
+    type: object
+    properties:
+      atendimentoId: string
+      origem: string
+      tipo: string
+      canal: string
+    example:
+      atendimentoId: "AT-99823"
+      origem: "CALL_CENTER"
+      tipo: "AUDIO_VOICE"
+      canal: "INBOUND"
+
+  NovaGravacaoResponse:
+    type: object
+    properties:
+      id: string
+      uploadToken: string
+      expiresInSeconds: integer
+      status: StatusEnum
+
+  ConfirmacaoRequest:
+    type: object
+    properties:
+      token: string
+
+  PaginatedResponse:
+    type: object
+    properties:
+      page: integer
+      size: integer
+      total: integer
+      data: array
+
+/gravacoes:
+  post:
+    description: Registrar solicitacao de gravacao
+    body:
+      application/json:
+        type: NovaGravacaoRequest
+    responses:
+      201:
+        body:
+          application/json:
+            type: NovaGravacaoResponse
+      400:
+        body:
+          application/json:
+            example: { "message": "Dados obrigatorios ausentes." }
+
+  get:
+    description: Consultar gravacoes
+    queryParameters:
+      page?:
+        type: integer
+        default: 1
+      size?:
+        type: integer
+        default: 10
+      status?:
+        type: StatusEnum
+    responses:
+      200:
+        body:
+          application/json:
+            type: PaginatedResponse
+
+  /{id}/confirmar:
+    uriParameters:
+      id: string
+    post:
+      description: Confirmar upload da gravacao
+      body:
+        application/json:
+          type: ConfirmacaoRequest
+      responses:
+        202:
+          body:
+            application/json:
+              example: { "message": "Confirmacao em processamento." }
+        403:
+          body:
+            application/json:
+              example: { "message": "Token invalido ou expirado." }
+        404:
+          body:
+            application/json:
+              example: { "message": "Gravacao nao encontrada." }

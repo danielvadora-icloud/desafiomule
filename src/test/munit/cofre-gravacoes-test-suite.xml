@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mule xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xmlns:munit="http://www.mulesoft.org/schema/mule/munit"
+      xmlns:munit-tools="http://www.mulesoft.org/schema/mule/munit-tools"
+      xmlns="http://www.mulesoft.org/schema/mule/core"
+      xsi:schemaLocation="
+        http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+        http://www.mulesoft.org/schema/mule/munit http://www.mulesoft.org/schema/mule/munit/current/mule-munit.xsd
+        http://www.mulesoft.org/schema/mule/munit-tools http://www.mulesoft.org/schema/mule/munit-tools/current/mule-munit-tools.xsd">
+
+    <munit:config name="cofre-gravacoes-test-suite" />
+
+    <!-- 1. TESTE: Geração de Token (Caso Feliz - 201 Created) -->
+    <munit:test name="test-geracao-token-happy-path" description="Gera token valido e registra gravacao com status PENDING">
+        <munit:behavior>
+            <munit-tools:mock-when processor="mongo:insert-document">
+                <munit-tools:then-return>
+                    <munit-tools:payload value='#[output application/json --- { "insertedId": "teste-id-123" }]' />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <munit:set-event>
+                <munit:payload value='#[output application/json --- {"atendimentoId": "AT-001", "origem": "CALL_CENTER", "tipo": "VOICE", "canal": "INBOUND"}]' />
+            </munit:set-event>
+            <flow-ref name="post:\gravacoes:application\json:cofre-gravacoes-api-config" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[payload.status]" is="#[MunitTools::equalTo('PENDING')]" message="Status deve ser PENDING" />
+            <munit-tools:assert-that expression="#[payload.uploadToken != null]" is="#[MunitTools::equalTo(true)]" message="UploadToken deve ser gerado" />
+        </munit:validation>
+    </munit:test>
+
+    <!-- 2. TESTE: Validação de Token Inválido / Expirado (403 Forbidden) -->
+    <munit:test name="test-token-expirado-retorna-403" description="Valida que token expirado ou invalido retorna 403">
+        <munit:execution>
+            <munit:set-event>
+                <munit:payload value='#[output application/json --- {"token": "dGVzdGU6MTYwMDAwMDAwMDAwMA==.assinaturainvalida"}]' />
+                <munit:attributes value='#[{ uriParams: { "id": "teste-id-123" } }]' />
+            </munit:set-event>
+            <flow-ref name="post:\gravacoes\(id)\confirmar:application\json:cofre-gravacoes-api-config" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.httpStatus as Number]" is="#[MunitTools::equalTo(403)]" message="Status HTTP deve ser 403" />
+            <munit-tools:assert-that expression="#[payload.message]" is="#[MunitTools::equalTo('Token invalido ou expirado.')]" message="Mensagem de erro esperada" />
+        </munit:validation>
+    </munit:test>
+
+    <!-- 3. TESTE: Confirmação Aceita e Enfileirada (202 Accepted) -->
+    <munit:test name="test-confirmacao-sucesso-retorna-202" description="Valida confirmacao aceita e postada na fila assincrona">
+        <munit:behavior>
+            <munit-tools:mock-when processor="vm:publish">
+                <munit-tools:then-return />
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <munit:set-event>
+                <munit:payload value='#[%dw 2.0
+import java!com::mycompany::security::HmacTokenService
+output application/json
+---
+{
+  "token": HmacTokenService::generateToken("rec-999", "MINHA_CHAVE_SECRETA_SUPER_SEGURA_123")
+}]' />
+                <munit:attributes value='#[{ uriParams: { "id": "rec-999" } }]' />
+            </munit:set-event>
+            <flow-ref name="post:\gravacoes\(id)\confirmar:application\json:cofre-gravacoes-api-config" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:assert-that expression="#[vars.httpStatus as Number]" is="#[MunitTools::equalTo(202)]" message="Status HTTP deve ser 202" />
+        </munit:validation>
+    </munit:test>
+
+    <!-- 4. TESTE: Falha no Mongo Dispara Retry e Tratamento -->
+    <munit:test name="test-falha-mongo-aciona-retry" description="Valida que falhas no Mongo acionam a politica de retentativa">
+        <munit:behavior>
+            <munit-tools:mock-when processor="mongo:update-documents">
+                <munit-tools:then-return>
+                    <munit-tools:error typeId="MONGO:CONNECTIVITY" />
+                </munit-tools:then-return>
+            </munit-tools:mock-when>
+            <munit-tools:mock-when processor="vm:publish">
+                <munit-tools:then-return />
+            </munit-tools:mock-when>
+        </munit:behavior>
+        <munit:execution>
+            <munit:set-event>
+                <munit:payload value='#[output application/json --- {"id": "rec-999"}]' />
+            </munit:set-event>
+            <flow-ref name="processar-confirmacao-flow" />
+        </munit:execution>
+        <munit:validation>
+            <munit-tools:verify-call processor="vm:publish" atLeast="1" />
+        </munit:validation>
+    </munit:test>
+
+</mule>
